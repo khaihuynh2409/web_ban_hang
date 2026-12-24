@@ -25,7 +25,13 @@ export default function LoginPage() {
       });
 
       if (signInErr) {
-        setError('Email hoặc mật khẩu không đúng.');
+        if (signInErr.message.toLowerCase().includes('email not confirmed')) {
+          setError('Email chưa được xác nhận. Vui lòng vào Supabase → Authentication → Users để xác nhận tài khoản.');
+        } else if (signInErr.message.toLowerCase().includes('invalid login credentials')) {
+          setError('Email hoặc mật khẩu không đúng.');
+        } else {
+          setError(`Lỗi đăng nhập: ${signInErr.message}`);
+        }
         return;
       }
 
