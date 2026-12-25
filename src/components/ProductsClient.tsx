@@ -79,6 +79,9 @@ export function ProductsClient({
   const [newSellingPrice, setNewSellingPrice] = useState('0');
   const [newLaborMinutes, setNewLaborMinutes] = useState('20');
   const [newTargetMarginPct, setNewTargetMarginPct] = useState('55');
+  const [newRecipeLines, setNewRecipeLines] = useState<
+    { material_id: string; quantity: string; item_role: 'material' | 'packaging' }[]
+  >([]);
   const [creatingProd, setCreatingProd] = useState(false);
   const [newProdErr, setNewProdErr] = useState<string | null>(null);
 
@@ -126,6 +129,11 @@ export function ProductsClient({
     setNewSellingPrice('0');
     setNewLaborMinutes('20');
     setNewTargetMarginPct('55');
+    setNewRecipeLines(
+      materials[0]
+        ? [{ material_id: materials[0].id, quantity: '1', item_role: 'material' }]
+        : []
+    );
     setNewProdErr(null);
     setNewProdOpen(true);
   }
@@ -151,6 +159,13 @@ export function ProductsClient({
             selling_price: Number(newSellingPrice || 0),
             labor_minutes: Number(newLaborMinutes || 0),
             target_margin: Number(newTargetMarginPct || 55) / 100,
+            recipe_items: newRecipeLines
+              .filter((r) => r.material_id && Number(r.quantity || 0) > 0)
+              .map((r) => ({
+                material_id: r.material_id,
+                quantity: Number(r.quantity || 0),
+                item_role: r.item_role,
+              })),
           },
         }),
       });
@@ -717,6 +732,82 @@ export function ProductsClient({
                     />
                   </div>
                 </div>
+              </div>
+
+              <div className="pt-2 border-t border-stone-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase text-stone-700">
+                    Định mức vật liệu & Bao bì
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      materials[0] &&
+                      setNewRecipeLines((prev) => [
+                        ...prev,
+                        { material_id: materials[0].id, quantity: '1', item_role: 'material' },
+                      ])
+                    }
+                    className="text-xs font-semibold text-[#1f4230] hover:underline cursor-pointer"
+                  >
+                    + Thêm dòng
+                  </button>
+                </div>
+
+                {newRecipeLines.map((line, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <select
+                      value={line.material_id}
+                      onChange={(e) =>
+                        setNewRecipeLines((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, material_id: e.target.value } : x))
+                        )
+                      }
+                      className="col-span-6 px-2.5 py-2 rounded-lg border border-stone-300 text-xs bg-white"
+                    >
+                      {materials.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.code} - {m.name} ({m.stock_unit})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0.0001"
+                      step="0.0001"
+                      value={line.quantity}
+                      onChange={(e) =>
+                        setNewRecipeLines((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x))
+                        )
+                      }
+                      className="col-span-2 px-2.5 py-2 rounded-lg border border-stone-300 text-xs"
+                    />
+                    <select
+                      value={line.item_role}
+                      onChange={(e) =>
+                        setNewRecipeLines((prev) =>
+                          prev.map((x, i) =>
+                            i === idx
+                              ? { ...x, item_role: e.target.value as 'material' | 'packaging' }
+                              : x
+                          )
+                        )
+                      }
+                      className="col-span-3 px-2.5 py-2 rounded-lg border border-stone-300 text-xs bg-white"
+                    >
+                      <option value="material">Nguyên liệu</option>
+                      <option value="packaging">Bao bì</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setNewRecipeLines((prev) => prev.filter((_, i) => i !== idx))}
+                      className="col-span-1 p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
               </div>
 
               {newProdErr && <p className="text-xs text-red-700 bg-red-50 p-2 rounded-lg">{newProdErr}</p>}
