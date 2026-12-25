@@ -226,7 +226,6 @@ export function MaterialsClient({ initialMaterials, isOwner }: MaterialsClientPr
               <th className="px-4 py-3">Tên vật liệu</th>
               <th className="px-4 py-3">Loại</th>
               <th className="px-4 py-3">Cỡ / Màu</th>
-              <th className="px-4 py-3 text-right">Tồn hiện tại</th>
               <th className="px-4 py-3 text-right">Tồn tối thiểu</th>
               {isOwner && <th className="px-4 py-3 text-right">Giá bình quân</th>}
               <th className="px-4 py-3 text-right">Thao tác</th>
@@ -235,7 +234,7 @@ export function MaterialsClient({ initialMaterials, isOwner }: MaterialsClientPr
           <tbody className="divide-y divide-stone-100">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={isOwner ? 9 : 8} className="px-4 py-8 text-center text-stone-500">
+                <td colSpan={isOwner ? 8 : 7} className="px-4 py-8 text-center text-stone-500">
                   Chưa có vật liệu phù hợp.
                 </td>
               </tr>
@@ -259,20 +258,17 @@ export function MaterialsClient({ initialMaterials, isOwner }: MaterialsClientPr
                       )}
                     </td>
                     <td className="px-4 py-2.5 font-mono font-semibold text-stone-800">{m.code}</td>
-                    <td className="px-4 py-2.5 font-medium text-stone-900">{m.name}</td>
+                    <td className="px-4 py-2.5 font-medium text-stone-900">
+                      {m.name}
+                      {isLow && (
+                        <AlertTriangle className="w-3.5 h-3.5 inline ml-1.5 text-amber-600" />
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-stone-600">
                       {MATERIAL_CATEGORY_LABELS[m.category]}
                     </td>
                     <td className="px-4 py-2.5 text-stone-600">
                       {[m.size_spec, m.color].filter(Boolean).join(' • ') || '—'}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-semibold">
-                      <span className={isLow ? 'text-amber-700' : 'text-stone-900'}>
-                        {formatNumberVN(m.current_stock)} {m.stock_unit}
-                      </span>
-                      {isLow && (
-                        <AlertTriangle className="w-3.5 h-3.5 inline ml-1 text-amber-600" />
-                      )}
                     </td>
                     <td className="px-4 py-2.5 text-right text-stone-600">
                       {formatNumberVN(m.min_stock_alert)} {m.stock_unit}
