@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Settings, UserPlus } from 'lucide-react';
+import { PasswordInput } from '@/components/PasswordInput';
 import type { Profile, ShopSettings } from '@/types/database';
 
 interface StaffAndSettingsClientProps {
@@ -139,13 +140,12 @@ export function StaffAndSettingsClient({
               <label className="block text-xs font-semibold text-stone-700 mb-1">
                 Mật khẩu (tối thiểu 8 ký tự) *
               </label>
-              <input
-                type="password"
-                minLength={8}
+              <PasswordInput
                 required
+                minLength={8}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                onChange={setPassword}
+                placeholder="Nhập mật khẩu cho nhân viên"
               />
             </div>
 

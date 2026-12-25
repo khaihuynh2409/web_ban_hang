@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, Mail } from 'lucide-react';
+import { PasswordInput } from '@/components/PasswordInput';
 import { createClient } from '@/lib/supabase/client';
 
 export default function LoginPage() {
@@ -105,17 +106,14 @@ export default function LoginPage() {
             <label className="block text-sm font-medium text-stone-700 mb-1">
               Mật khẩu
             </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#1f4230]"
-              />
-            </div>
+            <PasswordInput
+              required
+              value={password}
+              onChange={setPassword}
+              placeholder="••••••••"
+              className="py-2.5"
+              leftIcon={<Lock className="w-4 h-4 text-stone-400 absolute left-3 top-3" />}
+            />
           </div>
 
           {error && (

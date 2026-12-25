@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { KeyRound, ShieldCheck, ShieldOff } from 'lucide-react';
+import { PasswordInput } from '@/components/PasswordInput';
 import { createClient } from '@/lib/supabase/client';
 
 interface MfaFactor {
@@ -22,6 +23,7 @@ export function SecurityMfaClient({ email }: { email: string }) {
   const [mfaError, setMfaError] = useState<string | null>(null);
 
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [pwMessage, setPwMessage] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
 
@@ -110,6 +112,10 @@ export function SecurityMfaClient({ email }: { email: string }) {
       setPwError('Mật khẩu mới phải có ít nhất 8 ký tự.');
       return;
     }
+    if (newPassword !== confirmPassword) {
+      setPwError('Mật khẩu xác nhận không khớp.');
+      return;
+    }
     const supabase = createClient();
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) {
@@ -117,6 +123,7 @@ export function SecurityMfaClient({ email }: { email: string }) {
       return;
     }
     setNewPassword('');
+    setConfirmPassword('');
     setPwMessage('Đã đổi mật khẩu thành công!');
   }
 
@@ -232,13 +239,25 @@ export function SecurityMfaClient({ email }: { email: string }) {
               <label className="block text-xs font-semibold text-stone-700 mb-1">
                 Mật khẩu mới (tối thiểu 8 ký tự)
               </label>
-              <input
-                type="password"
-                minLength={8}
+              <PasswordInput
                 required
+                minLength={8}
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                onChange={setNewPassword}
+                placeholder="Nhập mật khẩu mới"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Xác nhận mật khẩu mới
+              </label>
+              <PasswordInput
+                required
+                minLength={8}
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                placeholder="Nhập lại mật khẩu mới"
               />
             </div>
 
