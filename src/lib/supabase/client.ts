@@ -8,5 +8,6 @@ export function createClient() {
     throw new Error('Thiếu biến môi trường NEXT_PUBLIC_SUPABASE_URL hoặc NEXT_PUBLIC_SUPABASE_ANON_KEY.');
   }
 
-  return createBrowserClient(url, anonKey);
+  const origin = new URL(url.trim()).origin;
+  return createBrowserClient(origin, anonKey.trim());
 }

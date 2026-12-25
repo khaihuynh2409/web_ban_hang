@@ -12,7 +12,8 @@ export function createAdminClient() {
     throw new Error('Thiếu biến môi trường NEXT_PUBLIC_SUPABASE_URL hoặc SUPABASE_SERVICE_ROLE_KEY.');
   }
 
-  return createClient(url, serviceKey, {
+  const origin = new URL(url.trim()).origin;
+  return createClient(origin, serviceKey.trim(), {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
