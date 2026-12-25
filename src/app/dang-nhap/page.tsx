@@ -19,7 +19,7 @@ export default function LoginPage() {
 
     try {
       const supabase = createClient();
-      const { error: signInErr } = await supabase.auth.signInWithPassword({
+      const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
@@ -33,6 +33,27 @@ export default function LoginPage() {
           setError(`Lỗi đăng nhập: ${signInErr.message}`);
         }
         return;
+      }
+
+      if (signInData.user) {
+        const { data: prof, error: profErr } = await supabase
+          .from('profiles')
+          .select('id, is_active')
+          .eq('id', signInData.user.id)
+          .maybeSingle();
+
+        if (profErr) {
+          setError(`Không đọc được bảng profiles: ${profErr.message} (Kiểm tra đã chạy file migration 0001_phase1_core.sql chưa).`);
+          return;
+        }
+        if (!prof) {
+          setError(`Đăng nhập đúng nhưng tài khoản chưa được thêm vào bảng profiles. UID của bạn là: ${signInData.user.id}`);
+          return;
+        }
+        if (!prof.is_active) {
+          setError('Tài khoản của bạn đang bị khóa (is_active = false).');
+          return;
+        }
       }
 
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
