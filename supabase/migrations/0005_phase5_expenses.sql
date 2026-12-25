@@ -28,3 +28,8 @@ ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "expenses_owner_only" ON public.expenses
   FOR ALL USING (public.is_owner()) WITH CHECK (public.is_owner());
+
+-- Cấp quyền thực thi cho vai trò authenticated (RLS vẫn kiểm soát quyền theo từng bảng/dòng)
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated;
