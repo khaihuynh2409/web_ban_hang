@@ -65,10 +65,31 @@ export function ProductsClient({
   };
 }) {
   const [products, setProducts] = useState<ProductRow[]>(initialProducts);
+  const [pageErr, setPageErr] = useState<string | null>(null);
+
+  // Modal tạo mẫu vòng + size ban đầu
   const [newProdOpen, setNewProdOpen] = useState(false);
   const [prodCode, setProdCode] = useState('');
   const [prodName, setProdName] = useState('');
   const [prodDesc, setProdDesc] = useState('');
+  const [newSizeSku, setNewSizeSku] = useState('');
+  const [newSkuTouched, setNewSkuTouched] = useState(false);
+  const [newSizeLabel, setNewSizeLabel] = useState('M (16cm)');
+  const [newWristCm, setNewWristCm] = useState('16');
+  const [newSellingPrice, setNewSellingPrice] = useState('0');
+  const [newLaborMinutes, setNewLaborMinutes] = useState('20');
+  const [newTargetMarginPct, setNewTargetMarginPct] = useState('55');
+  const [creatingProd, setCreatingProd] = useState(false);
+  const [newProdErr, setNewProdErr] = useState<string | null>(null);
+
+  // Modal thêm vật liệu nhanh cho mẫu vòng
+  const [addMaterialProd, setAddMaterialProd] = useState<ProductRow | null>(null);
+  const [targetVariantId, setTargetVariantId] = useState('');
+  const [addMatLines, setAddMatLines] = useState<
+    { material_id: string; quantity: string; item_role: 'material' | 'packaging' }[]
+  >([]);
+  const [addingMat, setAddingMat] = useState(false);
+  const [addMatErr, setAddMatErr] = useState<string | null>(null);
 
   // Modal sửa / thêm Size & Công thức
   const [editingProduct, setEditingProduct] = useState<ProductRow | null>(null);
@@ -94,28 +115,162 @@ export function ProductsClient({
     }
   }
 
+  function openNewProductModal() {
+    setProdCode('');
+    setProdName('');
+    setProdDesc('');
+    setNewSizeSku('');
+    setNewSkuTouched(false);
+    setNewSizeLabel('M (16cm)');
+    setNewWristCm('16');
+    setNewSellingPrice('0');
+    setNewLaborMinutes('20');
+    setNewTargetMarginPct('55');
+    setNewProdErr(null);
+    setNewProdOpen(true);
+  }
+
   async function handleCreateProduct(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch('/api/products', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: prodCode, name: prodName, description: prodDesc }),
-    });
-    if (res.ok) {
-      setProdCode('');
-      setProdName('');
-      setProdDesc('');
+    setCreatingProd(true);
+    setNewProdErr(null);
+    try {
+      const cleanCode = prodCode.trim().toUpperCase();
+      const resolvedSku = (newSizeSku.trim() || `${cleanCode}-M`).toUpperCase();
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: cleanCode,
+          name: prodName,
+          description: prodDesc,
+          initial_variant: {
+            sku: resolvedSku,
+            size_label: newSizeLabel,
+            wrist_size_cm: newWristCm ? Number(newWristCm) : null,
+            selling_price: Number(newSellingPrice || 0),
+            labor_minutes: Number(newLaborMinutes || 0),
+            target_margin: Number(newTargetMarginPct || 55) / 100,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNewProdErr(json.error || 'Không thể tạo mẫu vòng.');
+        return;
+      }
       setNewProdOpen(false);
       await reloadProducts();
+    } finally {
+      setCreatingProd(false);
+    }
+  }
+
+  async function handleDeleteProduct(prod: ProductRow) {
+    if (!window.confirm(`Xóa mẫu vòng "${prod.code} - ${prod.name}" và toàn bộ công thức liên quan?`)) {
+      return;
+    }
+    setPageErr(null);
+    const res = await fetch(`/api/products?id=${encodeURIComponent(prod.id)}`, {
+      method: 'DELETE',
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setPageErr(json.error || 'Không thể xóa mẫu vòng.');
+      return;
+    }
+    await reloadProducts();
+  }
+
+  async function handleDeleteVariant(prod: ProductRow, v: VariantRow) {
+    if (!window.confirm(`Xóa size "${v.size_label}" (${v.sku}) của mẫu ${prod.code}?`)) {
+      return;
+    }
+    setPageErr(null);
+    const res = await fetch(`/api/products/variants?id=${encodeURIComponent(v.id)}`, {
+      method: 'DELETE',
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setPageErr(json.error || 'Không thể xóa size.');
+      return;
+    }
+    await reloadProducts();
+  }
+
+  function openAddMaterial(prod: ProductRow) {
+    const variants = prod.product_variants ?? [];
+    if (variants.length === 0) {
+      openAddSize(prod);
+      return;
+    }
+    setAddMaterialProd(prod);
+    setTargetVariantId(variants[0].id);
+    setAddMatLines(
+      materials[0]
+        ? [{ material_id: materials[0].id, quantity: '1', item_role: 'material' }]
+        : []
+    );
+    setAddMatErr(null);
+  }
+
+  async function handleAddMaterials(e: React.FormEvent) {
+    e.preventDefault();
+    if (!targetVariantId) return;
+    setAddingMat(true);
+    setAddMatErr(null);
+    try {
+      const res = await fetch('/api/products/variants', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          variant_id: targetVariantId,
+          items: addMatLines.map((r) => ({
+            material_id: r.material_id,
+            quantity: Number(r.quantity || 0),
+            item_role: r.item_role,
+          })),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setAddMatErr(json.error || 'Không thể thêm vật liệu.');
+        return;
+      }
+      setAddMaterialProd(null);
+      await reloadProducts();
+    } finally {
+      setAddingMat(false);
     }
   }
 
   function openAddSize(prod: ProductRow) {
+    const existingSkus = new Set(
+      products.flatMap((p) => (p.product_variants ?? []).map((v) => v.sku.toUpperCase()))
+    );
+    const presets = [
+      { suffix: 'M', label: 'M (16cm)', cm: '16' },
+      { suffix: 'S', label: 'S (14cm)', cm: '14' },
+      { suffix: 'L', label: 'L (18cm)', cm: '18' },
+      { suffix: 'XL', label: 'XL (20cm)', cm: '20' },
+    ];
+    const nextPreset = presets.find(
+      (preset) => !existingSkus.has(`${prod.code}-${preset.suffix}`.toUpperCase())
+    );
+    let defaultSku = nextPreset ? `${prod.code}-${nextPreset.suffix}` : '';
+    if (!defaultSku) {
+      let idx = (prod.product_variants?.length ?? 0) + 1;
+      while (existingSkus.has(`${prod.code}-S${idx}`.toUpperCase())) {
+        idx += 1;
+      }
+      defaultSku = `${prod.code}-S${idx}`;
+    }
+
     setEditingProduct(prod);
     setVariantId(undefined);
-    setSku(`${prod.code}-M`);
-    setSizeLabel('M (16cm)');
-    setWristCm('16');
+    setSku(defaultSku);
+    setSizeLabel(nextPreset ? nextPreset.label : '');
+    setWristCm(nextPreset ? nextPreset.cm : '');
     setSellingPrice('0');
     setLaborMinutes('20');
     setWastageOverridePct('');
@@ -286,7 +441,7 @@ export function ProductsClient({
         </div>
         {isOwner && (
           <button
-            onClick={() => setNewProdOpen(true)}
+            onClick={openNewProductModal}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1f4230] text-white text-sm font-semibold hover:bg-[#173324] cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -294,6 +449,15 @@ export function ProductsClient({
           </button>
         )}
       </div>
+
+      {pageErr && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center justify-between">
+          <span>{pageErr}</span>
+          <button onClick={() => setPageErr(null)} className="p-1 hover:bg-red-100 rounded">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {products.length === 0 ? (
         <div className="bg-white p-8 rounded-xl border border-stone-200 text-center text-sm text-stone-500">
@@ -309,12 +473,21 @@ export function ProductsClient({
                   <h3 className="text-base font-bold text-stone-900">{p.name}</h3>
                 </div>
                 {isOwner && (
-                  <button
-                    onClick={() => openAddSize(p)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold hover:bg-stone-50 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Thêm Size
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => openAddMaterial(p)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold hover:bg-stone-50 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Thêm vật liệu
+                    </button>
+                    <button
+                      onClick={() => handleDeleteProduct(p)}
+                      title="Xóa mẫu vòng"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Xóa
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -396,12 +569,21 @@ export function ProductsClient({
                           </div>
                         )}
                         {isOwner && (
-                          <button
-                            onClick={() => openEditVariant(p, v)}
-                            className="px-3 py-1.5 rounded-lg border border-stone-300 font-semibold hover:bg-stone-50 cursor-pointer"
-                          >
-                            Sửa công thức
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => openEditVariant(p, v)}
+                              className="px-3 py-1.5 rounded-lg border border-stone-300 font-semibold hover:bg-stone-50 cursor-pointer"
+                            >
+                              Sửa công thức
+                            </button>
+                            <button
+                              onClick={() => handleDeleteVariant(p, v)}
+                              title="Xóa size / công thức"
+                              className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -413,36 +595,45 @@ export function ProductsClient({
         </div>
       )}
 
-      {/* Modal tạo mẫu vòng */}
+      {/* Modal tạo mẫu vòng + size ban đầu */}
       {newProdOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-xl">
+          <div className="bg-white w-full max-w-xl rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between px-5 py-4 border-b border-stone-200">
               <h3 className="font-bold text-stone-900">Thêm mẫu vòng mới</h3>
               <button onClick={() => setNewProdOpen(false)} className="p-1">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleCreateProduct} className="p-5 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Mã SP *</label>
-                <input
-                  required
-                  value={prodCode}
-                  onChange={(e) => setProdCode(e.target.value)}
-                  placeholder="SP01"
-                  className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Tên mẫu vòng *</label>
-                <input
-                  required
-                  value={prodName}
-                  onChange={(e) => setProdName(e.target.value)}
-                  placeholder="Vòng Tinh Tú"
-                  className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
-                />
+            <form onSubmit={handleCreateProduct} className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Mã SP *</label>
+                  <input
+                    required
+                    value={prodCode}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setProdCode(val);
+                      if (!newSkuTouched) {
+                        const clean = val.trim().toUpperCase();
+                        setNewSizeSku(clean ? `${clean}-M` : '');
+                      }
+                    }}
+                    placeholder="SP01"
+                    className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1">Tên mẫu vòng *</label>
+                  <input
+                    required
+                    value={prodName}
+                    onChange={(e) => setProdName(e.target.value)}
+                    placeholder="Vòng Tinh Tú"
+                    className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Mô tả</label>
@@ -453,6 +644,83 @@ export function ProductsClient({
                   className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
                 />
               </div>
+
+              <div className="pt-2 border-t border-stone-200 space-y-3">
+                <span className="block text-xs font-bold uppercase text-stone-700">
+                  Thông tin Size & Giá bán
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">SKU *</label>
+                    <input
+                      required
+                      value={newSizeSku}
+                      onChange={(e) => {
+                        setNewSkuTouched(true);
+                        setNewSizeSku(e.target.value);
+                      }}
+                      placeholder="SP01-M"
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Tên Size *</label>
+                    <input
+                      required
+                      value={newSizeLabel}
+                      onChange={(e) => setNewSizeLabel(e.target.value)}
+                      placeholder="M (16cm)"
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Cỡ tay (cm)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={newWristCm}
+                      onChange={(e) => setNewWristCm(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Giá bán (đ)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={newSellingPrice}
+                      onChange={(e) => setNewSellingPrice(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm font-semibold"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Số phút làm</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={newLaborMinutes}
+                      onChange={(e) => setNewLaborMinutes(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Biên mong muốn (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="99"
+                      value={newTargetMarginPct}
+                      onChange={(e) => setNewTargetMarginPct(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {newProdErr && <p className="text-xs text-red-700 bg-red-50 p-2 rounded-lg">{newProdErr}</p>}
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -463,9 +731,138 @@ export function ProductsClient({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#1f4230] text-white text-sm font-semibold cursor-pointer"
+                  disabled={creatingProd}
+                  className="px-4 py-2 rounded-lg bg-[#1f4230] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
                 >
-                  Tạo mẫu
+                  {creatingProd ? 'Đang tạo...' : 'Tạo mẫu'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal thêm vật liệu nhanh */}
+      {addMaterialProd && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-xl rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-stone-200">
+              <h3 className="font-bold text-stone-900">
+                {addMaterialProd.code} - {addMaterialProd.name} • Thêm vật liệu
+              </h3>
+              <button onClick={() => setAddMaterialProd(null)} className="p-1">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleAddMaterials} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Áp dụng cho Size *</label>
+                <select
+                  value={targetVariantId}
+                  onChange={(e) => setTargetVariantId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm bg-white"
+                >
+                  {(addMaterialProd.product_variants ?? []).map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.sku} — {v.size_label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase text-stone-700">
+                    Vật liệu & Bao bì thêm vào công thức
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      materials[0] &&
+                      setAddMatLines((prev) => [
+                        ...prev,
+                        { material_id: materials[0].id, quantity: '1', item_role: 'material' },
+                      ])
+                    }
+                    className="text-xs font-semibold text-[#1f4230] hover:underline cursor-pointer"
+                  >
+                    + Thêm dòng
+                  </button>
+                </div>
+
+                {addMatLines.map((line, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <select
+                      value={line.material_id}
+                      onChange={(e) =>
+                        setAddMatLines((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, material_id: e.target.value } : x))
+                        )
+                      }
+                      className="col-span-6 px-2.5 py-2 rounded-lg border border-stone-300 text-xs bg-white"
+                    >
+                      {materials.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.code} - {m.name} ({m.stock_unit})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0.0001"
+                      step="0.0001"
+                      value={line.quantity}
+                      onChange={(e) =>
+                        setAddMatLines((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, quantity: e.target.value } : x))
+                        )
+                      }
+                      className="col-span-2 px-2.5 py-2 rounded-lg border border-stone-300 text-xs"
+                    />
+                    <select
+                      value={line.item_role}
+                      onChange={(e) =>
+                        setAddMatLines((prev) =>
+                          prev.map((x, i) =>
+                            i === idx
+                              ? { ...x, item_role: e.target.value as 'material' | 'packaging' }
+                              : x
+                          )
+                        )
+                      }
+                      className="col-span-3 px-2.5 py-2 rounded-lg border border-stone-300 text-xs bg-white"
+                    >
+                      <option value="material">Nguyên liệu</option>
+                      <option value="packaging">Bao bì</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setAddMatLines((prev) => prev.filter((_, i) => i !== idx))}
+                      className="col-span-1 p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {addMatErr && <p className="text-xs text-red-700 bg-red-50 p-2 rounded-lg">{addMatErr}</p>}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAddMaterialProd(null)}
+                  className="px-4 py-2 rounded-lg border border-stone-300 text-sm"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={addingMat || addMatLines.length === 0}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1f4230] text-white text-sm font-semibold hover:bg-[#173324] disabled:opacity-60 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{addingMat ? 'Đang lưu...' : 'Thêm vật liệu'}</span>
                 </button>
               </div>
             </form>

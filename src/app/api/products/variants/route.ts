@@ -22,6 +22,13 @@ export async function POST(req: NextRequest) {
 
   let savedVariantId = variantId;
 
+  const formatVariantError = (err: { code?: string; message: string }) => {
+    if (err.code === '23505' || err.message.includes('product_variants_sku_key')) {
+      return `Mã SKU "${sku}" đã tồn tại. Vui lòng nhập mã SKU khác.`;
+    }
+    return err.message;
+  };
+
   if (variantId) {
     const { error } = await supabase
       .from('product_variants')
@@ -32,7 +39,7 @@ export async function POST(req: NextRequest) {
         selling_price: Number(body.selling_price ?? 0),
       })
       .eq('id', variantId);
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ error: formatVariantError(error) }, { status: 400 });
   } else {
     const { data, error } = await supabase
       .from('product_variants')
@@ -45,7 +52,7 @@ export async function POST(req: NextRequest) {
       })
       .select('id')
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ error: formatVariantError(error) }, { status: 400 });
     savedVariantId = data.id;
   }
 
@@ -74,4 +81,106 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ variant_id: savedVariantId });
+}
+
+export async function PATCH(req: NextRequest) {
+  const auth = await getApiAuthContext();
+  if ('error' in auth) return auth.error;
+
+  if (auth.profile.role !== 'owner') {
+    return NextResponse.json({ error: 'Chỉ Chủ shop mới có quyền thêm vật liệu.' }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const variantId = body.variant_id as string | undefined;
+  const items = Array.isArray(body.items) ? body.items : [];
+
+  if (!variantId || items.length === 0) {
+    return NextResponse.json({ error: 'Thiếu thông tin size hoặc vật liệu.' }, { status: 400 });
+  }
+
+  const { supabase } = auth;
+  const { data: existing, error: fetchErr } = await supabase
+    .from('variant_recipe_items')
+    .select('id, material_id, quantity, item_role')
+    .eq('variant_id', variantId);
+
+  if (fetchErr) {
+    return NextResponse.json({ error: fetchErr.message }, { status: 400 });
+  }
+
+  const existingMap = new Map<string, { id: string; quantity: number }>();
+  for (const row of existing ?? []) {
+    existingMap.set(`${row.material_id}::${row.item_role}`, {
+      id: row.id,
+      quantity: Number(row.quantity),
+    });
+  }
+
+  const toInsert: {
+    variant_id: string;
+    material_id: string;
+    quantity: number;
+    item_role: 'material' | 'packaging';
+  }[] = [];
+
+  for (const raw of items as Record<string, unknown>[]) {
+    const materialId = String(raw.material_id ?? '');
+    const qty = Number(raw.quantity ?? 0);
+    const role: 'material' | 'packaging' = raw.item_role === 'packaging' ? 'packaging' : 'material';
+    if (!materialId || qty <= 0) continue;
+
+    const key = `${materialId}::${role}`;
+    const found = existingMap.get(key);
+    if (found) {
+      const nextQty = found.quantity + qty;
+      const { error: updErr } = await supabase
+        .from('variant_recipe_items')
+        .update({ quantity: nextQty })
+        .eq('id', found.id);
+      if (updErr) return NextResponse.json({ error: updErr.message }, { status: 400 });
+      found.quantity = nextQty;
+    } else {
+      const pending = toInsert.find((x) => x.material_id === materialId && x.item_role === role);
+      if (pending) {
+        pending.quantity += qty;
+      } else {
+        toInsert.push({ variant_id: variantId, material_id: materialId, quantity: qty, item_role: role });
+      }
+    }
+  }
+
+  if (toInsert.length > 0) {
+    const { error: insErr } = await supabase.from('variant_recipe_items').insert(toInsert);
+    if (insErr) return NextResponse.json({ error: insErr.message }, { status: 400 });
+  }
+
+  return NextResponse.json({ ok: true });
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = await getApiAuthContext();
+  if ('error' in auth) return auth.error;
+
+  if (auth.profile.role !== 'owner') {
+    return NextResponse.json({ error: 'Chỉ Chủ shop mới có quyền xóa size.' }, { status: 403 });
+  }
+
+  const id = req.nextUrl.searchParams.get('id');
+  if (!id) {
+    return NextResponse.json({ error: 'Thiếu ID size sản phẩm.' }, { status: 400 });
+  }
+
+  const { error } = await auth.supabase.from('product_variants').delete().eq('id', id);
+  if (error) {
+    if (error.code === '23503') {
+      return NextResponse.json(
+        { error: 'Không thể xóa size này vì đã được sử dụng trong đơn hàng hoặc báo giá.' },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+
+  return NextResponse.json({ ok: true });
 }
